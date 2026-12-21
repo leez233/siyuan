@@ -1,0 +1,264 @@
+diff --git a/app/src/config/tabs/syncUi.test.ts b/app/src/config/tabs/syncUi.test.ts
+index 0e27688..6d1f6b4 100644
+--- a/app/src/config/tabs/syncUi.test.ts
++++ b/app/src/config/tabs/syncUi.test.ts
+@@ -20,5 +20,5 @@ const syncGuideCode = transpileModule(readFileSync("src/sync/syncGuide.ts", "utf
+ const setup = (provider = 2, mobile = false, manualRules = false) => {
+     const s3 = {endpoint: "storage.example.com", accessKey: "key", secretKey: "secret", bucket: "notes", region: "auto",
+-        timeout: 30, pathStyle: true, skipTlsVerify: false, concurrentReqs: 4};
++        userAgent: "", timeout: 30, pathStyle: true, skipTlsVerify: false, concurrentReqs: 4};
+     const webdav = {endpoint: "dav.example.com", username: "user", password: "password", timeout: 30, skipTlsVerify: false, concurrentReqs: 4};
+     const local = {endpoint: "/cloud", timeout: 30, concurrentReqs: 4};
+@@ -311,4 +311,5 @@ test("read-only transitions do not re-enable writes after a pending save", async
+ test("test connection probes the draft without saving the configuration", async () => {
+     const ui = setup();
++    ui.inputs.userAgent.value = "Custom/1";
+     ui.inputs.endpoint.value = "https://s3.example.com/notes/";
+     ui.click("test");
+@@ -318,4 +319,5 @@ test("test connection probes the draft without saving the configuration", async
+     assert.equal(ui.requests[0].data.s3.endpoint, "https://s3.example.com/notes/");
+     assert.equal(ui.requests[0].data.s3.bucket, "notes");
++    assert.equal(ui.requests[0].data.s3.userAgent, "Custom/1");
+     ui.requests[0].resolve({code: 0, data: {kind: "config", msg: "probe object was not listed"}});
+     await settle();
+diff --git a/app/src/config/tabs/syncUi.ts b/app/src/config/tabs/syncUi.ts
+index 12b1e8b..98bdfad 100644
+--- a/app/src/config/tabs/syncUi.ts
++++ b/app/src/config/tabs/syncUi.ts
+@@ -196,4 +196,5 @@ const SYNC_PROVIDER_DEFS: Record<Config.ISync["provider"], SyncProviderDef> = {
+             {type: "input", label: "Bucket", id: "bucket"},
+             {type: "input", label: "Region ID", id: "region"},
++            {type: "input", label: "User-Agent", id: "userAgent", attrs: 'placeholder="SiYuan (default)"'},
+             {type: "input", label: "Timeout (s)", id: "timeout", attrs: 'type="number" min="7" max="300"'},
+             {type: "select", label: "Addressing", id: "pathStyle", options: [
+diff --git a/app/src/types/api/index.d.ts b/app/src/types/api/index.d.ts
+index 9fce607..24eb3ac 100644
+--- a/app/src/types/api/index.d.ts
++++ b/app/src/types/api/index.d.ts
+@@ -2923,9 +2923,9 @@ export type SyncProviderImportRequestInput = { "file"?: Blob; };
+ export type SyncProviderRequestInput = { "completeAssets"?: boolean | null; "provider": number; };
+ 
+-export type SyncS3 = { "accessKey": string; "bucket": string; "concurrentReqs": number; "endpoint": string; "pathStyle": boolean; "region": string; "secretKey": string; "skipTlsVerify": boolean; "timeout": number; };
++export type SyncS3 = { "accessKey": string; "bucket": string; "concurrentReqs": number; "endpoint": string; "pathStyle": boolean; "region": string; "secretKey": string; "skipTlsVerify": boolean; "timeout": number; "userAgent": string; };
+ 
+ export type SyncS3Data = { "s3": SyncS3 | null; };
+ 
+-export type SyncS3Input = { "accessKey"?: string | null; "bucket"?: string | null; "concurrentReqs"?: number | null; "endpoint"?: string | null; "pathStyle"?: boolean | null; "region"?: string | null; "secretKey"?: string | null; "skipTlsVerify"?: boolean | null; "timeout"?: number | null; };
++export type SyncS3Input = { "accessKey"?: string | null; "bucket"?: string | null; "concurrentReqs"?: number | null; "endpoint"?: string | null; "pathStyle"?: boolean | null; "region"?: string | null; "secretKey"?: string | null; "skipTlsVerify"?: boolean | null; "timeout"?: number | null; "userAgent"?: string | null; };
+ 
+ export type SyncSourceState = { "cloudCreated": number; "cloudDevice": string; "cloudFiles": number; "cloudID": string; "localFiles": number; "localID": string; "overwriteFiles": number; "pending": boolean; "removeFiles": number; "source": string; "uploadFiles": number; };
+@@ -3059,5 +3059,5 @@ export type SystemRepo = { "indexRetentionDays": number; "key": string | null; "
+ export type SystemRuntimeInfoData = { "text": string; };
+ 
+-export type SystemS3 = { "accessKey": string; "bucket": string; "concurrentReqs": number; "endpoint": string; "pathStyle": boolean; "region": string; "secretKey": string; "skipTlsVerify": boolean; "timeout": number; };
++export type SystemS3 = { "accessKey": string; "bucket": string; "concurrentReqs": number; "endpoint": string; "pathStyle": boolean; "region": string; "secretKey": string; "skipTlsVerify": boolean; "timeout": number; "userAgent": string; };
+ 
+ export type SystemStat = { "assetsSize": number; "blockCount": number; "cAssetsSize": number; "cBlockCount": number; "cDataSize": number; "cTreeCount": number; "dataSize": number; "treeCount": number; };
+diff --git a/app/src/types/config.d.ts b/app/src/types/config.d.ts
+index 855aa42..4c61396 100644
+--- a/app/src/types/config.d.ts
++++ b/app/src/types/config.d.ts
+@@ -2105,4 +2105,5 @@ declare namespace Config {
+      */
+     export interface ISyncS3 {
++        userAgent: string;
+         /**
+          * Access key
+diff --git a/kernel/apicontract/schema.json b/kernel/apicontract/schema.json
+index 033605f..12a9b34 100644
+--- a/kernel/apicontract/schema.json
++++ b/kernel/apicontract/schema.json
+@@ -66081,4 +66081,7 @@
+         "timeout": {
+           "type": "integer"
++        },
++        "userAgent": {
++          "type": "string"
+         }
+       },
+@@ -66092,5 +66095,6 @@
+         "secretKey",
+         "skipTlsVerify",
+-        "timeout"
++        "timeout",
++        "userAgent"
+       ],
+       "additionalProperties": false
+@@ -66207,4 +66211,14 @@
+             }
+           ]
++        },
++        "userAgent": {
++          "anyOf": [
++            {
++              "type": "string"
++            },
++            {
++              "type": "null"
++            }
++          ]
+         }
+       },
+@@ -68262,4 +68276,7 @@
+         "timeout": {
+           "type": "integer"
++        },
++        "userAgent": {
++          "type": "string"
+         }
+       },
+@@ -68273,5 +68290,6 @@
+         "secretKey",
+         "skipTlsVerify",
+-        "timeout"
++        "timeout",
++        "userAgent"
+       ],
+       "additionalProperties": false
+diff --git a/kernel/apicontract/sync.go b/kernel/apicontract/sync.go
+index c39b83b..1ebd333 100644
+--- a/kernel/apicontract/sync.go
++++ b/kernel/apicontract/sync.go
+@@ -163,4 +163,5 @@ type SyncS3 struct {
+ 	Bucket         string `json:"bucket" api:"optional,nullable"`
+ 	Region         string `json:"region" api:"optional,nullable"`
++	UserAgent      string `json:"userAgent" api:"optional,nullable"`
+ 	PathStyle      bool   `json:"pathStyle" api:"optional,nullable"`
+ 	SkipTlsVerify  bool   `json:"skipTlsVerify" api:"optional,nullable"`
+diff --git a/kernel/apicontract/system_conf.go b/kernel/apicontract/system_conf.go
+index 803c4f9..d88706e 100644
+--- a/kernel/apicontract/system_conf.go
++++ b/kernel/apicontract/system_conf.go
+@@ -177,4 +177,5 @@ type SystemS3 struct {
+ 	Bucket         string `json:"bucket" api:"optional,nullable"`
+ 	Region         string `json:"region" api:"optional,nullable"`
++	UserAgent      string `json:"userAgent" api:"optional,nullable"`
+ 	PathStyle      bool   `json:"pathStyle" api:"optional,nullable"`
+ 	SkipTlsVerify  bool   `json:"skipTlsVerify" api:"optional,nullable"`
+diff --git a/kernel/conf/sync.go b/kernel/conf/sync.go
+index 31cbadb..da59888 100644
+--- a/kernel/conf/sync.go
++++ b/kernel/conf/sync.go
+@@ -47,9 +47,10 @@ type LANSync struct {
+ 
+ type S3 struct {
+-	Endpoint       string `json:"endpoint"`       // 服务端点
+-	AccessKey      string `json:"accessKey"`      // Access Key
+-	SecretKey      string `json:"secretKey"`      // Secret Key
+-	Bucket         string `json:"bucket"`         // 存储空间
+-	Region         string `json:"region"`         // 存储区域
++	Endpoint       string `json:"endpoint"`  // 服务端点
++	AccessKey      string `json:"accessKey"` // Access Key
++	SecretKey      string `json:"secretKey"` // Secret Key
++	Bucket         string `json:"bucket"`    // 存储空间
++	Region         string `json:"region"`    // 存储区域
++	UserAgent      string `json:"userAgent"`
+ 	PathStyle      bool   `json:"pathStyle"`      // 是否使用路径风格
+ 	SkipTlsVerify  bool   `json:"skipTlsVerify"`  // 是否跳过 TLS 验证
+diff --git a/kernel/model/repository.go b/kernel/model/repository.go
+index 625a1d5..b86a060 100644
+--- a/kernel/model/repository.go
++++ b/kernel/model/repository.go
+@@ -42,5 +42,4 @@ import (
+ 	"github.com/siyuan-note/eventbus"
+ 	"github.com/siyuan-note/filelock"
+-	"github.com/siyuan-note/httpclient"
+ 	"github.com/siyuan-note/logging"
+ 	"github.com/siyuan-note/siyuan/kernel/av"
+@@ -3316,6 +3315,6 @@ func newRepositoryWithAssetSourceLocked() (ret *dejavu.Repo, err error) {
+ 		cloudRepo = cloud.NewSiYuan(&cloud.BaseCloud{Conf: cloudConf})
+ 	case conf.ProviderS3:
+-		// 显式注入 SiYuan UA，覆盖 aws SDK 默认 UA（含架构、Go 版本、SDK 版本等冗余信息），便于 S3 服务端按 SiYuan/ 前缀识别加白名单
+-		s3HTTPClient := httpclient.NewUserAgentClient(httpclient.NewTransport(cloudConf.S3.SkipTlsVerify))
++		// 仅覆盖 S3 客户端的 UA，未配置时沿用思源默认值。
++		s3HTTPClient := newS3HTTPClient(cloudConf.S3.SkipTlsVerify, confSyncSnapshot.S3.UserAgent)
+ 		s3HTTPClient.Timeout = time.Duration(cloudConf.S3.Timeout) * time.Second
+ 		cloudRepo = cloud.NewS3(&cloud.BaseCloud{Conf: cloudConf}, s3HTTPClient)
+diff --git a/kernel/model/sync.go b/kernel/model/sync.go
+index cbb7b07..d6b46bf 100644
+--- a/kernel/model/sync.go
++++ b/kernel/model/sync.go
+@@ -783,4 +783,5 @@ func SetSyncProviderS3(s3 *conf.S3) (err error) {
+ 	s3.Bucket = strings.TrimSpace(s3.Bucket)
+ 	s3.Region = strings.TrimSpace(s3.Region)
++	s3.UserAgent = strings.TrimSpace(s3.UserAgent)
+ 	s3.Timeout = util.NormalizeTimeout(s3.Timeout)
+ 	s3.ConcurrentReqs = util.NormalizeConcurrentReqs(s3.ConcurrentReqs, conf.ProviderS3)
+@@ -804,4 +805,9 @@ func validateSyncS3(s3 *conf.S3) error {
+ 		return errors.New(Conf.Language(142))
+ 	}
++	for _, ch := range s3.UserAgent {
++		if ch < 32 || ch == 127 {
++			return errors.New("Invalid S3 User-Agent")
++		}
++	}
+ 	if conf.MissingSyncProviderField(conf.ProviderS3, map[string]string{
+ 		"endpoint": s3.Endpoint, "accessKey": s3.AccessKey, "secretKey": s3.SecretKey, "bucket": s3.Bucket, "region": s3.Region,
+diff --git a/kernel/model/sync_probe.go b/kernel/model/sync_probe.go
+index ed81229..48dfa1d 100644
+--- a/kernel/model/sync_probe.go
++++ b/kernel/model/sync_probe.go
+@@ -47,4 +47,5 @@ func TestSyncProviderS3(s3 *conf.S3) (kind, msg string) {
+ 		Bucket:         strings.TrimSpace(s3.Bucket),
+ 		Region:         strings.TrimSpace(s3.Region),
++		UserAgent:      strings.TrimSpace(s3.UserAgent),
+ 		PathStyle:      s3.PathStyle,
+ 		SkipTlsVerify:  s3.SkipTlsVerify,
+@@ -89,5 +90,5 @@ func TestSyncProviderS3(s3 *conf.S3) (kind, msg string) {
+ // newS3ProbeClient 使用候选配置构造独立客户端，复用同步路径的 SDK 选项与 HTTP 传输。
+ func newS3ProbeClient(s3 *conf.S3) cloud.Cloud {
+-	httpClient := httpclient.NewUserAgentClient(httpclient.NewTransport(s3.SkipTlsVerify))
++	httpClient := newS3HTTPClient(s3.SkipTlsVerify, s3.UserAgent)
+ 	httpClient.Timeout = time.Duration(s3.Timeout) * time.Second
+ 	return cloud.NewS3(&cloud.BaseCloud{Conf: &cloud.Conf{S3: &cloud.ConfS3{
+@@ -134,2 +135,21 @@ func syncProbeFailure(err error) (kind, msg string) {
+ 	return SyncProbeNetwork, err.Error()
+ }
++
++type s3UserAgentTransport struct {
++	base  http.RoundTripper
++	value string
++}
++
++func (t s3UserAgentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
++	clone := req.Clone(req.Context())
++	clone.Header.Set("User-Agent", t.value)
++	return t.base.RoundTrip(clone)
++}
++
++func newS3HTTPClient(skipTLS bool, ua string) *http.Client {
++	base := httpclient.NewTransport(skipTLS)
++	if ua = strings.TrimSpace(ua); ua == "" {
++		return httpclient.NewUserAgentClient(base)
++	}
++	return &http.Client{Transport: s3UserAgentTransport{base, ua}}
++}
+diff --git a/kernel/model/sync_probe_test.go b/kernel/model/sync_probe_test.go
+index 19f0405..0017a1b 100644
+--- a/kernel/model/sync_probe_test.go
++++ b/kernel/model/sync_probe_test.go
+@@ -265,2 +265,24 @@ func TestTestSyncProviderS3ListingLag(t *testing.T) {
+ 	}
+ }
++
++func TestS3UserAgent(t *testing.T) {
++	for _, ua := range []string{"Custom/1 (Mac)", ""} {
++		backend := &probeServer{objects: map[string][]byte{}}
++		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			if got := r.UserAgent(); (ua != "" && got != ua) || (ua == "" && !strings.HasPrefix(got, "SiYuan/")) {
++				t.Errorf("%s: unexpected UA %q", r.Method, got)
++			}
++			backend.ServeHTTP(w, r)
++		}))
++		cfg := probeConfig(server.URL)
++		cfg.UserAgent = " " + ua + " "
++		if kind, msg := TestSyncProviderS3(cfg); kind != SyncProbeOK {
++			t.Errorf("%s %s", kind, msg)
++		}
++		server.Close()
++		cfg.UserAgent = "x\r\nInjected: yes"
++		if err := validateSyncS3(cfg); err == nil {
++			t.Error("accepted header injection")
++		}
++	}
++}

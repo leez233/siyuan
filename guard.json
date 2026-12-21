@@ -1,0 +1,13 @@
+{
+  "kernel/conf/sync.go S3": "c77a09109182bbe3955d2f8ab010ac6c2f6d0c48e6f83d08e0dffa95b6a0895f",
+  "kernel/apicontract/sync.go SyncS3": "319f6def256f94770f9f962d715b62d3a10517b9da75eefa0ff9a0935642bf5a",
+  "kernel/apicontract/system_conf.go SystemS3": "9225b0bc2f9c6e976456bc87ae6da286823c59acf309e99fdfa765ca401a9b0c",
+  "kernel/model/repository.go S3": "53189800ea197ee9f4bc4e409f321f0ca7a4da8787e727f06c76d22465209722",
+  "kernel/model/sync.go validateSyncS3": "d5d3e3ab9831973fb393a2c9172c876e6e1ee68c2374d2020a1552c72badef84",
+  "kernel/model/sync.go SetSyncProviderS3": "4fc6b952bcadd9a2ee3b3569cedf8fce35859cabd123f677c133daee2d6b3159",
+  "kernel/model/sync_probe.go newS3ProbeClient": "eeee3bb200c2af322e3309f30d28fbc1313078d90b4129d9ee7b3808a976a4c6",
+  "kernel/model/sync_probe.go TestSyncProviderS3": "069012a656f44be9a03ae468cb343c079f4879bb47fc93c9682dac6e95e763a5",
+  "kernel/api/sync.go setSyncProviderS3Contract": "6d2397e90aac592334dd7718b7853c5c3809aa10689cffe146b1a774409e697e",
+  "app/src/config/tabs/syncUi.ts form": "b42c5c0d99cdd78c68efd8a329904d60efe4174167a997a1056e501b8d8e5682",
+  "kernel/go.mod transport": "d2fc0a2487cd53f4bd8d1bacd2937be3289cfca05f981fb61d30c4eefb3dae5e"
+}

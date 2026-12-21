@@ -1,0 +1,356 @@
+name: SiYuan S3 UA
+on:
+  schedule:
+    - cron: '8,23,38,53 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ua-release
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'leez233/siyuan' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.sync.outputs.version }}
+      source: ${{ steps.sync.outputs.source }}
+      upstream: ${{ steps.sync.outputs.upstream }}
+      android_ref: ${{ steps.sync.outputs.android_ref }}
+      packageManager: ${{ steps.sync.outputs.packageManager }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECHECK: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+        run: python3 -B sync.py
+
+  verify:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: kernel/go.mod
+          cache-dependency-path: kernel/go.sum
+      - working-directory: kernel
+        run: |
+          go run ./apicontract/cmd/apigen --check
+          go test -tags 'fts5 sqlcipher' ./model -run 'TestS3UserAgent|TestTestSyncProviderS3' -v | tee "$RUNNER_TEMP/log"
+          grep -F -- '--- PASS: TestS3UserAgent' "$RUNNER_TEMP/log"
+        shell: bash
+  build:
+    name: ${{ matrix.config.name }}
+    # 合约检查、前端测试与构建并行，发布汇总仍等待原有硬门禁成功。
+    if: needs.prepare.outputs.version != ''
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - os: ubuntu-24.04
+            name: ubuntu build linux
+            kernel_path: "../app/kernel-linux/SiYuan-Kernel"
+            build_args_prefix: "-s -w -X"
+            build_args_suffix: "Mode=prod"
+            electron_args: "dist-linux"
+            goos: "linux"
+            goarch: "amd64"
+            suffix: "linux"
+            e2e_shards: ""
+          - os: windows-latest
+            name: windows build win.exe
+            kernel_path: "../app/kernel/SiYuan-Kernel.exe"
+            build_args_prefix: "-s -w -X"
+            build_args_suffix: "Mode=prod"
+            electron_args: "dist"
+            goos: "windows"
+            gobin: "bin"
+            goarch: "amd64"
+            suffix: "win.exe"
+            e2e_shards: ""
+
+          - {os: macos-latest, name: Mac ARM64, kernel_path: ../app/kernel-darwin-arm64/SiYuan-Kernel, build_args_prefix: "-s -w -X", build_args_suffix: Mode=prod, electron_args: dist-darwin-arm64, goos: darwin, goarch: arm64, suffix: mac-arm64.dmg, e2e_shards: ""}
+          - {os: macos-latest, name: Mac Intel, kernel_path: ../app/kernel-darwin/SiYuan-Kernel, build_args_prefix: "-s -w -X", build_args_suffix: Mode=prod, electron_args: dist-darwin, goos: darwin, goarch: amd64, suffix: mac.dmg, e2e_shards: ""}
+    uses: ./.github/workflows/desktop-build.yml
+    with:
+      source: ${{ needs.prepare.outputs.source }}
+      config: ${{ toJSON(matrix.config) }}
+      packageManager: ${{ needs.prepare.outputs.packageManager }}
+
+  build_android:
+    runs-on: ubuntu-24.04
+    name: ubuntu build android.apk
+    env:
+      GOPATH: ${{ github.workspace }}/go
+    # Android 与桌面构建并行，前端检查由发布汇总等待。
+    if: needs.prepare.outputs.version != ''
+    needs: prepare
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          persist-credentials: false
+          path: ${{ github.workspace }}/go/src/github.com/${{ github.repository }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ github.workspace }}/go/src/github.com/${{ github.repository }}/kernel/go.mod
+          cache: false
+      - run: go version
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Prepare Go cache
+        id: go-cache
+        run: node scripts/go-cache.mjs
+        working-directory: ${{ github.workspace }}/go/src/github.com/${{ github.repository }}
+      - name: Restore Go cache
+        id: restore-go-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ steps.go-cache.outputs.modules }}
+            ${{ steps.go-cache.outputs.build }}
+          key: ${{ steps.go-cache.outputs.key }}
+
+      - name: Install Node pnpm
+        run: npm install --global --allow-scripts=pnpm ${{ needs.prepare.outputs.packageManager }}
+        working-directory: ${{ github.workspace }}/go/src/github.com/${{ github.repository }}/app
+
+      - name: Get pnpm store path
+        id: pnpm-store
+        shell: bash
+        run: |
+          STORE_PATH=$(pnpm store path --silent)
+          echo "path=$STORE_PATH" >> "$GITHUB_OUTPUT"
+        working-directory: ${{ github.workspace }}/go/src/github.com/${{ github.repository }}/app
+
+      - name: Restore pnpm store
+        id: restore-pnpm-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.prepare.outputs.packageManager }}-${{ hashFiles(format('go/src/github.com/{0}/app/pnpm-lock.yaml', github.repository)) }}
+          restore-keys: pnpm-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.prepare.outputs.packageManager }}-
+
+      - name: Install Node Dependencies
+        run: pnpm install --no-frozen-lockfile
+        working-directory: ${{ github.workspace }}/go/src/github.com/${{ github.repository }}/app
+
+      - name: Building UI
+        run: pnpm run build
+        working-directory: ${{ github.workspace }}/go/src/github.com/${{ github.repository }}/app
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android NDK
+        # 锁定 NDK r28b(与本地开发环境同版本)。sdkmanager 不在 PATH 上
+        # (actions/runner-images#13674),用全路径调用;同时预接受 SDK 许可,
+        # 避免 NDK 安装卡在交互式许可确认。
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found under $ANDROID_HOME/cmdline-tools/"
+            exit 1
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "ndk;28.2.13676358" > /dev/null
+          NDK_DIR="$ANDROID_HOME/ndk/28.2.13676358"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> $GITHUB_ENV
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> $GITHUB_ENV
+          echo "Installed NDK r28b at $NDK_DIR"
+
+      - name: Set up gomobile
+        # 锁定到 kernel/go.mod 中 x/mobile 模块的同一版本,避免工具与库版本漂移。
+        # GOPATH 被显式指向 workspace 下,go install 的产物在 $GOPATH/bin,
+        # 该目录不在默认 PATH 上,需用全路径调用并写入 $GITHUB_PATH 供后续步骤使用。
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@2553ed8ce294
+          echo "$GOPATH/bin" >> $GITHUB_PATH
+          "$GOPATH/bin/gomobile" init
+
+      - name: Building Android Kernel
+        run: gomobile bind -tags "fts5 sqlcipher" -ldflags "-s -w" -v -o kernel.aar -target android/arm64 -androidapi 26 ./mobile/
+        working-directory: ${{ github.workspace }}/go/src/github.com/${{ github.repository }}/kernel
+        env:
+          CGO_ENABLED: 1
+          JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF-8
+
+      - name: Checkout siyuan-android
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          repository: siyuan-note/siyuan-android
+          ref: ${{ needs.prepare.outputs.android_ref }}
+          path: ${{ github.workspace }}/siyuan-android
+
+      - name: Patch siyuan-android Repositories
+        # siyuan-android 默认把阿里云镜像排在最前,某些依赖(如 org.apache:apache:31)
+        # 在阿里云镜像缺失会导致解析失败。CI 在海外,直接走 google()/mavenCentral()
+        # 更稳;sed 删除所有 maven.aliyun.com 行,保留官方仓库。
+        run: |
+          sed -i '/maven.aliyun.com/d' build.gradle
+          echo "=== Patched build.gradle repositories ==="
+          grep -A 6 "repositories" build.gradle | head -20
+        working-directory: ${{ github.workspace }}/siyuan-android
+
+      - name: Prepare siyuan-android Build Inputs
+        run: |
+          mkdir -p ${{ github.workspace }}/siyuan-android/app/libs
+          cp ${{ github.workspace }}/go/src/github.com/${{ github.repository }}/kernel/kernel.aar \
+             ${{ github.workspace }}/siyuan-android/app/libs/kernel.aar
+          cd ${{ github.workspace }}/go/src/github.com/${{ github.repository }}/app
+          node scripts/trimChangelogs.js
+          python3 ../scripts/prepare-ocr.py
+          zip -r app.zip appearance guide stage $([ -d changelogs ] && echo changelogs) -x 'stage/ocr/runtime/*'
+          zip -j app.zip ../LICENSE ../THIRD_PARTY_NOTICES.md
+          mkdir -p ${{ github.workspace }}/siyuan-android/app/src/main/assets
+          cp app.zip ${{ github.workspace }}/siyuan-android/app/src/main/assets/app.zip
+
+      - name: Inject Signing Config
+        run: |
+          keytool -genkeypair -alias temp -keystore siyuan-android/app/siyuan-android.jks -storepass temporary -keypass temporary -keyalg RSA -dname CN=Temporary -validity 2
+          cat > ${{ github.workspace }}/siyuan-android/signings.gradle <<EOF
+          android {
+            signingConfigs {
+              siyuanConfig {
+                storeFile file("siyuan-android.jks")
+                storePassword "temporary"
+                keyAlias "temp"
+                keyPassword "temporary"
+              }
+            }
+          }
+          EOF
+      - name: Building Android App
+        # local.properties 被 siyuan-android 的 .gitignore 忽略,CI 里需现场生成,
+        # 否则 Gradle 报 "SDK location not found";gradlew 也需显式加可执行权限。
+        # 产物重命名为带版本号的固定名,确保下载文件名正确(GitHub Release 的下载名
+        # 取决于上传时的本地文件名,# 语法只改显示标签)。
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x ./gradlew
+          retry="$GITHUB_WORKSPACE/go/src/github.com/$GITHUB_REPOSITORY/scripts/cd-retry.py"
+          # 新版 Android 工程验证所有渠道；固定到旧提交的构建仍可使用原有流程。
+          if [ -f scripts/verify-build.gradle ]; then
+            python3 "$retry" android ./gradlew --init-script scripts/verify-build.gradle :app:verifyBuildConfiguration
+          fi
+          python3 "$retry" android ./gradlew assembleOfficialRelease
+          cd app/build/outputs/apk/official/release
+          mv siyuan-*-official-release.apk siyuan-${{ needs.prepare.outputs.version }}.apk
+        working-directory: ${{ github.workspace }}/siyuan-android
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: temporary-apk
+          path: ${{ github.workspace }}/siyuan-android/app/build/outputs/apk/official/release/siyuan-${{ needs.prepare.outputs.version }}.apk
+
+  sign:
+    needs: [prepare, build_android]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: temporary-apk
+      - name: Sign custom Android package
+        shell: bash
+        env:
+          KEY: ${{ secrets.UA_ANDROID_STORE }}
+          PASS: ${{ secrets.UA_ANDROID_PASS }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          umask 077
+          store="$RUNNER_TEMP/sign.p12"
+          trap 'rm -f "$store"' EXIT
+          printf %s "$KEY" | base64 -d > "$store"
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          mkdir signed
+          apk="siyuan-$VERSION.apk"
+          "$tools" sign --ks "$store" --ks-type PKCS12 --ks-pass env:PASS --key-pass env:PASS --ks-key-alias custom --out "signed/$apk" "$apk"
+          "$tools" verify --print-certs "signed/$apk" | grep -i c8d74160c22d78bb397c15b91c234ed9b67b3539215664bd400d7af3f13844da
+      - uses: actions/upload-artifact@v7
+        with:
+          name: siyuan-android
+          path: signed/*.apk
+
+  release:
+    needs: [prepare, verify, build, sign]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: siyuan-*
+          merge-multiple: true
+          path: dist
+      - name: Publish after official release
+        shell: bash
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: leez233/siyuan
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE: ${{ needs.prepare.outputs.source }}
+          UPSTREAM: ${{ needs.prepare.outputs.upstream }}
+          ANDROID: ${{ needs.prepare.outputs.android_ref }}
+        run: |
+          tag="v$VERSION"
+          for i in {1..45}; do
+            if gh release view "$tag" -R siyuan-note/siyuan --json isDraft --jq .isDraft | grep -qx false; then break; fi
+            sleep 60
+          done
+          gh release view "$tag" -R siyuan-note/siyuan --json isDraft --jq .isDraft | grep -qx false
+          test "$(gh api "repos/siyuan-note/siyuan/commits/$tag" --jq .sha)" = "$UPSTREAM"
+          files=()
+          for suffix in linux.AppImage linux.tar.gz linux.rpm linux.deb mac.dmg mac-arm64.dmg win.exe; do
+            mv "siyuan-$VERSION-$suffix" "siyuan-$VERSION-ua-$suffix"
+            files+=("siyuan-$VERSION-ua-$suffix")
+          done
+          mv "siyuan-$VERSION.apk" "siyuan-$VERSION-ua.apk"
+          files+=("siyuan-$VERSION-ua.apk")
+          for f in "${files[@]}"; do test -s "$f"; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          notes="非官方 S3 User-Agent 定制版。留空使用思源默认值。Android 使用独立签名，不能覆盖官方签名版。桌面包未经官方签名或公证。
+          [上游 $tag](https://github.com/siyuan-note/siyuan/commit/$UPSTREAM) · [定制源码](https://github.com/leez233/siyuan/tree/$SOURCE) · [Android](https://github.com/siyuan-note/siyuan-android/tree/$ANDROID)"
+          gh release create "$tag-ua" --target "$SOURCE" --title "SiYuan $tag · S3 UA" --notes "$notes" "${flags[@]}" "${files[@]}" SHA256SUMS.txt
+
+  report:
+    if: failure()
+    needs: [prepare, verify, build, build_android, sign, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: leez233/siyuan
+        run: |
+          title="S3 UA · 自动同步或发布暂停"
+          test -n "$(gh issue list --state open --json title --jq '.[].title' | grep -Fx "$title" || true)" ||
+            gh issue create --title "$title" --body "请检查兼容性和任务日志 https://github.com/leez233/siyuan/actions/runs/$GITHUB_RUN_ID"
