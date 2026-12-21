@@ -162,6 +162,7 @@ type SyncS3 struct {
 	SecretKey      string `json:"secretKey" api:"optional,nullable"`
 	Bucket         string `json:"bucket" api:"optional,nullable"`
 	Region         string `json:"region" api:"optional,nullable"`
+	UserAgent      string `json:"userAgent" api:"optional,nullable"`
 	PathStyle      bool   `json:"pathStyle" api:"optional,nullable"`
 	SkipTlsVerify  bool   `json:"skipTlsVerify" api:"optional,nullable"`
 	Timeout        int    `json:"timeout" api:"optional,nullable"`
