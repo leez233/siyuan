@@ -264,3 +264,25 @@ func TestTestSyncProviderS3ListingLag(t *testing.T) {
 		t.Fatalf("listing lag was not exercised: %d", lagging.listLag)
 	}
 }
+
+func TestS3UserAgent(t *testing.T) {
+	for _, ua := range []string{"Custom/1 (Mac)", ""} {
+		backend := &probeServer{objects: map[string][]byte{}}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if got := r.UserAgent(); (ua != "" && got != ua) || (ua == "" && !strings.HasPrefix(got, "SiYuan/")) {
+				t.Errorf("%s: unexpected UA %q", r.Method, got)
+			}
+			backend.ServeHTTP(w, r)
+		}))
+		cfg := probeConfig(server.URL)
+		cfg.UserAgent = " " + ua + " "
+		if kind, msg := TestSyncProviderS3(cfg); kind != SyncProbeOK {
+			t.Errorf("%s %s", kind, msg)
+		}
+		server.Close()
+		cfg.UserAgent = "x\r\nInjected: yes"
+		if err := validateSyncS3(cfg); err == nil {
+			t.Error("accepted header injection")
+		}
+	}
+}
