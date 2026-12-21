@@ -76,7 +76,28 @@ class Protection(unittest.TestCase):
         original = guard.subprocess.check_output
 
         def read(args, **kwargs):
+            if args[0] != "git":
+                return original(args, **kwargs)
             return original(args, **kwargs) + "\n// unrelated change\n"
 
         with patch("guard.subprocess.check_output", side_effect=read):
             guard.check(os.environ["BASE_REF"])
+
+    def test_dependency_transport_change(self):
+        import json
+
+        original = guard.subprocess.check_output
+
+        def read(args, **kwargs):
+            raw = original(args, **kwargs)
+            if args[0] == "gh":
+                payload = json.loads(raw)
+                for f in payload["tree"]:
+                    if f["path"] == "cloud/s3.go":
+                        f["sha"] = "0" * 40
+                return json.dumps(payload)
+            return raw
+
+        with patch("guard.subprocess.check_output", side_effect=read):
+            with self.assertRaisesRegex(ValueError, "dejavu/cloud/s3.go"):
+                guard.check(os.environ["BASE_REF"])

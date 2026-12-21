@@ -41,12 +41,34 @@ def snapshot(ref):
     protect(
         "app/src/config/tabs/syncUi.ts", {"form": r'configKey: "s3".*?^        \],'}
     )
-    protect(
-        "kernel/go.mod",
-        {
-            "transport": r"^\s*(?:replace )?github.com/(?:siyuan-note/(?:dejavu|httpclient)|aws/aws-sdk-go-v2(?:/service/s3)?|aws/smithy-go) [^\n]+"
-        },
-    )
+    modules = read("kernel/go.mod")
+    for repo, pattern in (
+        ("dejavu", r"cloud/(?:s3[^/]*|cloud)\.go"),
+        ("httpclient", r"[^/]+\.go"),
+    ):
+        # 仅比较请求链路源码，快照恢复等无关更新不需要人工审核。
+        spec = r"github\.com/siyuan-note/" + repo
+        pins = re.findall(
+            r"(?m)^\s*" + spec + r" v[0-9.]+-\d+-([0-9a-f]{12})\s*$", modules
+        )
+        if len(pins) != 1 or re.search(r"(?m)^[^/\n]*" + spec + r"[^\n]*=>", modules):
+            raise ValueError("Review dependency reference: " + repo)
+        contents = json.loads(
+            subprocess.check_output(
+                [
+                    "gh",
+                    "api",
+                    f"repos/siyuan-note/{repo}/git/trees/{pins[0]}?recursive=1",
+                ],
+                text=True,
+            )
+        )
+        if contents.get("truncated"):
+            raise ValueError("Incomplete dependency tree: " + repo)
+        for file in contents["tree"]:
+            path = file["path"]
+            if re.fullmatch(pattern, path) and not path.endswith("_test.go"):
+                result[repo + "/" + path] = file["sha"]
     for name in ["path", "working", "working_mobile"]:
         protect(
             "kernel/util/" + name + ".go",
