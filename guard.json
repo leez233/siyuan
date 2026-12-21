@@ -9,5 +9,8 @@
   "kernel/model/sync_probe.go TestSyncProviderS3": "069012a656f44be9a03ae468cb343c079f4879bb47fc93c9682dac6e95e763a5",
   "kernel/api/sync.go setSyncProviderS3Contract": "6d2397e90aac592334dd7718b7853c5c3809aa10689cffe146b1a774409e697e",
   "app/src/config/tabs/syncUi.ts form": "b42c5c0d99cdd78c68efd8a329904d60efe4174167a997a1056e501b8d8e5682",
-  "kernel/go.mod transport": "d2fc0a2487cd53f4bd8d1bacd2937be3289cfca05f981fb61d30c4eefb3dae5e"
+  "kernel/go.mod transport": "d2fc0a2487cd53f4bd8d1bacd2937be3289cfca05f981fb61d30c4eefb3dae5e",
+  "kernel/util/path.go UA": "c79d2664526d8b271dd2cc9709ceaeef76f04c8de95fe4c9d70d2dd714d7088f",
+  "kernel/util/working.go UA": "e1b505e7c2996302a496e68c9b9a6c30fa47f5bc4e62ce27e642e4517e13419a",
+  "kernel/util/working_mobile.go UA": "e1b505e7c2996302a496e68c9b9a6c30fa47f5bc4e62ce27e642e4517e13419a"
 }

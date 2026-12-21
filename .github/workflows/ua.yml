@@ -22,6 +22,7 @@ jobs:
       packageManager: ${{ steps.sync.outputs.packageManager }}
     steps:
       - uses: actions/checkout@v7
+      - run: python3 -B -m unittest -v
       - id: sync
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,7 +45,7 @@ jobs:
       - working-directory: kernel
         run: |
           go run ./apicontract/cmd/apigen --check
-          go test -tags 'fts5 sqlcipher' ./model -run 'TestS3UserAgent|TestTestSyncProviderS3' -v | tee "$RUNNER_TEMP/log"
+          go test -tags 'fts5 sqlcipher' ./apicontract ./api ./model -run 'S3|SyncProvider|SyncContract|SyncProbe' -v | tee "$RUNNER_TEMP/log"
           grep -F -- '--- PASS: TestS3UserAgent' "$RUNNER_TEMP/log"
         shell: bash
   build:
