@@ -782,6 +782,7 @@ func SetSyncProviderS3(s3 *conf.S3) (err error) {
 	s3.SecretKey = strings.TrimSpace(s3.SecretKey)
 	s3.Bucket = strings.TrimSpace(s3.Bucket)
 	s3.Region = strings.TrimSpace(s3.Region)
+	s3.UserAgent = strings.TrimSpace(s3.UserAgent)
 	s3.Timeout = util.NormalizeTimeout(s3.Timeout)
 	s3.ConcurrentReqs = util.NormalizeConcurrentReqs(s3.ConcurrentReqs, conf.ProviderS3)
 	if Conf.Sync.Load().Provider == conf.ProviderS3 && (Conf.Sync.Load().S3 == nil ||
@@ -802,6 +803,11 @@ func SetSyncProviderS3(s3 *conf.S3) (err error) {
 func validateSyncS3(s3 *conf.S3) error {
 	if s3 == nil {
 		return errors.New(Conf.Language(142))
+	}
+	for _, ch := range s3.UserAgent {
+		if ch < 32 || ch == 127 {
+			return errors.New("Invalid S3 User-Agent")
+		}
 	}
 	if conf.MissingSyncProviderField(conf.ProviderS3, map[string]string{
 		"endpoint": s3.Endpoint, "accessKey": s3.AccessKey, "secretKey": s3.SecretKey, "bucket": s3.Bucket, "region": s3.Region,
