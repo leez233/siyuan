@@ -19,7 +19,7 @@ const syncGuideCode = transpileModule(readFileSync("src/sync/syncGuide.ts", "utf
 
 const setup = (provider = 2, mobile = false, manualRules = false) => {
     const s3 = {endpoint: "storage.example.com", accessKey: "key", secretKey: "secret", bucket: "notes", region: "auto",
-        timeout: 30, pathStyle: true, skipTlsVerify: false, concurrentReqs: 4};
+        userAgent: "", timeout: 30, pathStyle: true, skipTlsVerify: false, concurrentReqs: 4};
     const webdav = {endpoint: "dav.example.com", username: "user", password: "password", timeout: 30, skipTlsVerify: false, concurrentReqs: 4};
     const local = {endpoint: "/cloud", timeout: 30, concurrentReqs: 4};
     const sync = {provider, enabled: true, s3, webdav, local, cloudName: "main"};
@@ -310,6 +310,7 @@ test("read-only transitions do not re-enable writes after a pending save", async
 
 test("test connection probes the draft without saving the configuration", async () => {
     const ui = setup();
+    ui.inputs.userAgent.value = "Custom/1";
     ui.inputs.endpoint.value = "https://s3.example.com/notes/";
     ui.click("test");
     await settle();
@@ -317,6 +318,7 @@ test("test connection probes the draft without saving the configuration", async 
     assert.equal(ui.requests[0].url, "/api/sync/testSyncProviderS3");
     assert.equal(ui.requests[0].data.s3.endpoint, "https://s3.example.com/notes/");
     assert.equal(ui.requests[0].data.s3.bucket, "notes");
+    assert.equal(ui.requests[0].data.s3.userAgent, "Custom/1");
     ui.requests[0].resolve({code: 0, data: {kind: "config", msg: "probe object was not listed"}});
     await settle();
     assert.equal(ui.status.textContent, "Connection failed: probe object was not listed");
