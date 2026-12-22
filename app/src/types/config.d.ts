@@ -2104,6 +2104,7 @@ declare namespace Config {
      * S3 compatible object storage related configuration
      */
     export interface ISyncS3 {
+        userAgent: string;
         /**
          * Access key
          */
