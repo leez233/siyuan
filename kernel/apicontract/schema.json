@@ -66099,6 +66099,9 @@
         },
         "timeout": {
           "type": "integer"
+        },
+        "userAgent": {
+          "type": "string"
         }
       },
       "required": [
@@ -66110,7 +66113,8 @@
         "region",
         "secretKey",
         "skipTlsVerify",
-        "timeout"
+        "timeout",
+        "userAgent"
       ],
       "additionalProperties": false
     },
@@ -66220,6 +66224,16 @@
           "anyOf": [
             {
               "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "userAgent": {
+          "anyOf": [
+            {
+              "type": "string"
             },
             {
               "type": "null"
@@ -68280,6 +68294,9 @@
         },
         "timeout": {
           "type": "integer"
+        },
+        "userAgent": {
+          "type": "string"
         }
       },
       "required": [
@@ -68291,7 +68308,8 @@
         "region",
         "secretKey",
         "skipTlsVerify",
-        "timeout"
+        "timeout",
+        "userAgent"
       ],
       "additionalProperties": false
     },

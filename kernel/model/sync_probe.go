@@ -46,6 +46,7 @@ func TestSyncProviderS3(s3 *conf.S3) (kind, msg string) {
 		SecretKey:      strings.TrimSpace(s3.SecretKey),
 		Bucket:         strings.TrimSpace(s3.Bucket),
 		Region:         strings.TrimSpace(s3.Region),
+		UserAgent:      strings.TrimSpace(s3.UserAgent),
 		PathStyle:      s3.PathStyle,
 		SkipTlsVerify:  s3.SkipTlsVerify,
 		Timeout:        util.NormalizeTimeout(s3.Timeout),
@@ -88,7 +89,7 @@ func TestSyncProviderS3(s3 *conf.S3) (kind, msg string) {
 
 // newS3ProbeClient 使用候选配置构造独立客户端，复用同步路径的 SDK 选项与 HTTP 传输。
 func newS3ProbeClient(s3 *conf.S3) cloud.Cloud {
-	httpClient := httpclient.NewUserAgentClient(httpclient.NewTransport(s3.SkipTlsVerify))
+	httpClient := newS3HTTPClient(s3.SkipTlsVerify, s3.UserAgent)
 	httpClient.Timeout = time.Duration(s3.Timeout) * time.Second
 	return cloud.NewS3(&cloud.BaseCloud{Conf: &cloud.Conf{S3: &cloud.ConfS3{
 		Endpoint:       s3.Endpoint,
@@ -132,4 +133,23 @@ func syncProbeFailure(err error) (kind, msg string) {
 		}
 	}
 	return SyncProbeNetwork, err.Error()
+}
+
+type s3UserAgentTransport struct {
+	base  http.RoundTripper
+	value string
+}
+
+func (t s3UserAgentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.Header.Set("User-Agent", t.value)
+	return t.base.RoundTrip(clone)
+}
+
+func newS3HTTPClient(skipTLS bool, ua string) *http.Client {
+	base := httpclient.NewTransport(skipTLS)
+	if ua = strings.TrimSpace(ua); ua == "" {
+		return httpclient.NewUserAgentClient(base)
+	}
+	return &http.Client{Transport: s3UserAgentTransport{base, ua}}
 }

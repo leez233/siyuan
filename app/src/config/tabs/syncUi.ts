@@ -195,6 +195,7 @@ const SYNC_PROVIDER_DEFS: Record<Config.ISync["provider"], SyncProviderDef> = {
             {type: "password", label: "Secret Key", id: "secretKey"},
             {type: "input", label: "Bucket", id: "bucket"},
             {type: "input", label: "Region ID", id: "region"},
+            {type: "input", label: "User-Agent", id: "userAgent", attrs: 'placeholder="SiYuan (default)"'},
             {type: "input", label: "Timeout (s)", id: "timeout", attrs: 'type="number" min="7" max="300"'},
             {type: "select", label: "Addressing", id: "pathStyle", options: [
                 {value: "true", label: "Path-style"},
